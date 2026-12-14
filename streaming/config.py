@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from redis import Redis
+from redis.asyncio import Redis
 from ssi_sdk import Config
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
