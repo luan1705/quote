@@ -2,13 +2,15 @@ import asyncio
 import json
 import logging
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 
 from ssi_sdk import AsyncAuth, AsyncStream
-from streaming.config import SSI_CONFIG, CHANNEL_ASSET, REDIS
-from streaming.list import HOSE, HNX, UPCOM, BOND
+from streaming.config import SSI_CONFIG, CHANNEL_QUOTE, REDIS
+from streaming.list import INDICES
 
-PRICE_DIV_1000_SYMBOLS = set(HOSE + HNX + UPCOM + BOND)
+UNSCALED = set(INDICES) | {"HNXUPCOMINDEX"}
 
+VN_TZ = timezone(timedelta(hours=7))
 logger = logging.getLogger(__name__)
 
 
@@ -29,7 +31,7 @@ def format_message(data):
     def price(v):
         if v is None:
             return None
-        return v / 1000 if symbol in PRICE_DIV_1000_SYMBOLS else v
+        return v if symbol in UNSCALED or symbol.startswith(("41I", "41B", "VN30F", "VN100F")) else v / 1000
 
     result = {
         "symbol": symbol,
@@ -63,8 +65,9 @@ async def on_market_data(msg):
         quote = format_message(data)
         if quote:
             payload = json.dumps(quote, ensure_ascii=False)
-            await REDIS.publish(CHANNEL_ASSET, payload)
-            await REDIS.hset("quote", quote["symbol"], payload)
+            await REDIS.publish(CHANNEL_QUOTE, payload)
+            updated_at = datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            await REDIS.hset("quote", quote["symbol"], json.dumps({**quote, "updatedAt": updated_at}))
     except Exception:
         logger.exception("Quote message error")
 
