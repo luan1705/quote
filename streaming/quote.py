@@ -1,13 +1,16 @@
+import asyncio
 import json
 import logging
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 
-from ssi_sdk import Auth, Stream
-from streaming.config import SSI_CONFIG, CHANNEL_ASSET, REDIS
-from streaming.list import HOSE, HNX, UPCOM, BOND
+from ssi_sdk import AsyncAuth, AsyncStream
+from streaming.config import SSI_CONFIG, CHANNEL_QUOTE, REDIS
+from streaming.list import INDICES
 
-PRICE_DIV_1000_SYMBOLS = set(HOSE + HNX + UPCOM + BOND)
+UNSCALED = set(INDICES) | {"HNXUPCOMINDEX"}
 
+VN_TZ = timezone(timedelta(hours=7))
 logger = logging.getLogger(__name__)
 
 
@@ -28,7 +31,7 @@ def format_message(data):
     def price(v):
         if v is None:
             return None
-        return v / 1000 if symbol in PRICE_DIV_1000_SYMBOLS else v
+        return v if symbol in UNSCALED or symbol.startswith(("41I", "41B", "VN30F", "VN100F")) else v / 1000
 
     result = {
         "symbol": symbol,
@@ -50,7 +53,7 @@ def format_message(data):
     return {k: v for k, v in result.items() if v is not None}
 
 
-def on_market_data(msg):
+async def on_market_data(msg):
     try:
         if isinstance(msg, dict):
             data = msg
@@ -62,17 +65,22 @@ def on_market_data(msg):
         quote = format_message(data)
         if quote:
             payload = json.dumps(quote, ensure_ascii=False)
-            REDIS.publish(CHANNEL_ASSET, payload)
-            REDIS.hset("quote", quote["symbol"], payload)
+            await REDIS.publish(CHANNEL_QUOTE, payload)
+            updated_at = datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            await REDIS.hset("quote", quote["symbol"], json.dumps({**quote, "updatedAt": updated_at}))
     except Exception:
         logger.exception("Quote message error")
 
 
-def stream_symbol_quote(symbols):
-    with Auth(SSI_CONFIG) as auth:
-        auth.authenticate()
-        with Stream(auth) as stream:
+async def _stream_symbol_quote(symbols):
+    async with AsyncAuth(SSI_CONFIG) as auth:
+        await auth.authenticate()
+        async with AsyncStream(auth) as stream:
             stream.streaming.on_data = on_market_data
-            stream.streaming.connect()
-            stream.streaming.subscribe_symbol_quote(symbols)
-            stream.streaming.wait()
+            await stream.streaming.connect()
+            await stream.streaming.subscribe_symbol_quote(symbols)
+            await stream.streaming.wait()
+
+
+def stream_symbol_quote(symbols):
+    asyncio.run(_stream_symbol_quote(symbols))

@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from redis import Redis
+from redis.asyncio import Redis
 from ssi_sdk import Config
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -10,7 +10,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 REDIS_URL = os.getenv("REDIS_URL")
 CHANNEL_PREFIX = os.getenv("CHANNEL_PREFIX")
 
-CHANNEL_ASSET = f"{CHANNEL_PREFIX}asset"
+CHANNEL_QUOTE = f"{CHANNEL_PREFIX}quote"
 
 REDIS = Redis.from_url(REDIS_URL, decode_responses=True)
 
